@@ -37,7 +37,7 @@ class ParticipacionRepository:
         query = """
             SELECT p.id_participacion, p.id_atleta, p.instancia, 
                    p.numero_dorsal, p.resultado,
-                   a.apellido, a.nombre, a.club
+                   a.apellido, a.nombre, a.club, a.genero
             FROM PARTICIPA p
             JOIN ATLETA a ON p.id_atleta = a.id_atleta
             WHERE p.id_prueba = ?
@@ -61,11 +61,13 @@ class ParticipacionRepository:
                 class Registro: pass
                 r = Registro()
                 r.id_participacion = row['id_participacion']
+                r.id_atleta = row['id_atleta']
                 r.numero_dorsal = row['numero_dorsal']
                 r.apellido = row['apellido']
                 r.nombre = row['nombre']
                 r.instancia = row['instancia']
                 r.club = row['club']
+                r.genero = row['genero']
                 r.resultado = row['resultado']
                 resultados.append(r)
             return resultados

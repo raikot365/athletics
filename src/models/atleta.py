@@ -17,6 +17,7 @@ class Atleta:
     id_localidad: int = None
     provincia: str = "Misiones"
     club: str = ""
+    pais: str = "Argentina"
 
     ## Convierte la instancia en un diccionario.
     def to_dict(self):

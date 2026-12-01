@@ -49,6 +49,7 @@ class DatabaseManager:
                     genero TEXT NOT NULL CHECK(genero IN ('M', 'F')),
                     id_localidad INTEGER,
                     provincia TEXT DEFAULT 'Misiones',
+                    pais TEXT DEFAULT 'Argentina',
                     club TEXT,
                     FOREIGN KEY (id_localidad) REFERENCES LOCALIDAD(id_localidad) ON DELETE SET NULL
                 )
@@ -64,7 +65,19 @@ class DatabaseManager:
                 )
             ''')
 
-            # 4. Tabla Prueba
+            # 4. Tabla Fecha de Torneo (Jornadas)
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS FECHA_TORNEO (
+                    id_fecha INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id_torneo INTEGER NOT NULL,
+                    numero_fecha INTEGER NOT NULL DEFAULT 1,
+                    nombre TEXT NOT NULL,
+                    fecha TEXT NOT NULL,
+                    FOREIGN KEY (id_torneo) REFERENCES TORNEO(id_torneo) ON DELETE CASCADE
+                )
+            ''')
+
+            # 5. Tabla Prueba
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS PRUEBA (
                     id_prueba INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,11 +85,14 @@ class DatabaseManager:
                     categoria TEXT,
                     sexo TEXT CHECK(sexo IN ('M', 'F', 'X')),
                     id_torneo INTEGER NOT NULL,
-                    FOREIGN KEY (id_torneo) REFERENCES TORNEO(id_torneo) ON DELETE CASCADE
+                    id_fecha INTEGER,
+                    disciplina_wa TEXT,
+                    FOREIGN KEY (id_torneo) REFERENCES TORNEO(id_torneo) ON DELETE CASCADE,
+                    FOREIGN KEY (id_fecha) REFERENCES FECHA_TORNEO(id_fecha) ON DELETE CASCADE
                 )
             ''')
 
-            # 5. Tabla Participa
+            # 6. Tabla Participa
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS PARTICIPA (
                     id_participacion INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -90,19 +106,86 @@ class DatabaseManager:
                 )
             ''')
 
+            # 7. Tabla Configuración de Puntajes (Global y por Torneo)
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS CONFIG_PUNTAJE (
+                    id_config INTEGER PRIMARY KEY AUTOINCREMENT,
+                    id_torneo INTEGER UNIQUE,
+                    usar_global INTEGER NOT NULL DEFAULT 1,
+                    modo TEXT NOT NULL DEFAULT 'POSICION' CHECK(modo IN ('POSICION', 'WA')),
+                    hasta_posicion INTEGER NOT NULL DEFAULT 10,
+                    puntos_primero INTEGER NOT NULL DEFAULT 10,
+                    decremento INTEGER NOT NULL DEFAULT 1,
+                    puntos_personalizados TEXT,
+                    FOREIGN KEY (id_torneo) REFERENCES TORNEO(id_torneo) ON DELETE CASCADE
+                )
+            ''')
+
             # Poblar localidades si la tabla está vacía
             cursor.execute("SELECT COUNT(*) FROM LOCALIDAD")
             if cursor.fetchone()[0] == 0:
                 self._poblar_localidades(cursor)
-            
-            # Migración: Verificar si la columna genero existe en la tabla ATLETA
-            cursor.execute("PRAGMA table_info(ATLETA)")
-            columnas = [info[1] for info in cursor.fetchall()]
-            if columnas and "genero" not in columnas:
-                cursor.execute("ALTER TABLE ATLETA ADD COLUMN genero TEXT CHECK(genero IN ('M', 'F')) DEFAULT 'M'")
+
+            # Ejecutar migraciones retrocompatibles
+            self._ejecutar_migraciones(cursor)
+
+            # Asegurar configuración global de puntajes por defecto
+            cursor.execute("SELECT COUNT(*) FROM CONFIG_PUNTAJE WHERE id_torneo IS NULL")
+            if cursor.fetchone()[0] == 0:
+                cursor.execute('''
+                    INSERT INTO CONFIG_PUNTAJE (id_torneo, usar_global, modo, hasta_posicion, puntos_primero, decremento)
+                    VALUES (NULL, 0, 'POSICION', 10, 10, 1)
+                ''')
 
             conn.commit()
             print("Base de datos inicializada correctamente.")
+
+    def _ejecutar_migraciones(self, cursor):
+        """
+        @brief Aplica migraciones incrementales de esquema y datos sobre bases existentes.
+        @param cursor Cursor activo de SQLite dentro de la transacción de inicialización.
+        """
+        # Migración 1: Verificar columnas genero y pais en la tabla ATLETA
+        cursor.execute("PRAGMA table_info(ATLETA)")
+        columnas_atleta = [info[1] for info in cursor.fetchall()]
+        if columnas_atleta and "genero" not in columnas_atleta:
+            cursor.execute("ALTER TABLE ATLETA ADD COLUMN genero TEXT CHECK(genero IN ('M', 'F')) DEFAULT 'M'")
+        if columnas_atleta and "pais" not in columnas_atleta:
+            cursor.execute("ALTER TABLE ATLETA ADD COLUMN pais TEXT DEFAULT 'Argentina'")
+
+        # Migración 2: Verificar columnas id_fecha y disciplina_wa en la tabla PRUEBA
+        cursor.execute("PRAGMA table_info(PRUEBA)")
+        columnas_prueba = [info[1] for info in cursor.fetchall()]
+        if columnas_prueba and "id_fecha" not in columnas_prueba:
+            cursor.execute("ALTER TABLE PRUEBA ADD COLUMN id_fecha INTEGER REFERENCES FECHA_TORNEO(id_fecha) ON DELETE CASCADE")
+        if columnas_prueba and "disciplina_wa" not in columnas_prueba:
+            cursor.execute("ALTER TABLE PRUEBA ADD COLUMN disciplina_wa TEXT")
+
+        # Migración 3: Crear 'Fecha 1' para torneos existentes sin fechas y vincular sus pruebas
+        cursor.execute("""
+            SELECT t.id_torneo, t.fecha_inicio
+            FROM TORNEO t
+            WHERE NOT EXISTS (
+                SELECT 1 FROM FECHA_TORNEO f WHERE f.id_torneo = t.id_torneo
+            )
+        """)
+        for id_torneo, fecha_inicio in cursor.fetchall():
+            cursor.execute(
+                "INSERT INTO FECHA_TORNEO (id_torneo, numero_fecha, nombre, fecha) VALUES (?, 1, 'Fecha 1', ?)",
+                (id_torneo, fecha_inicio or "")
+            )
+
+        cursor.execute("""
+            UPDATE PRUEBA
+            SET id_fecha = (
+                SELECT f.id_fecha
+                FROM FECHA_TORNEO f
+                WHERE f.id_torneo = PRUEBA.id_torneo
+                ORDER BY f.numero_fecha ASC, f.id_fecha ASC
+                LIMIT 1
+            )
+            WHERE id_fecha IS NULL
+        """)
 
     def _poblar_localidades(self, cursor):
         """
@@ -110,7 +193,7 @@ class DatabaseManager:
         """
         # 1. Definimos una lista simple de strings (más fácil de leer y editar)
         nombres_localidades = [
-            "9 de Julio", "25 de Mayo", "Alba Posse", "Almafuerte", "Apóstoles",
+            "------------","9 de Julio", "25 de Mayo", "Alba Posse", "Almafuerte", "Apóstoles",
             "Aristóbulo del Valle", "Arroyo del Medio", "Azara", "Barra Concepción",
             "Barrio Bernardino Rivadavia", "Barrio del Lago", "Barrio Rural", "Bernardo de Irigoyen",
             "Bonpland","Caá Yarí",
