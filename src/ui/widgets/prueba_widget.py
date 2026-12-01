@@ -4,7 +4,7 @@
 from PySide6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QPushButton,
                              QLabel, QTableWidget, QTableWidgetItem, QComboBox,
                              QLineEdit, QHeaderView, QFrame, QDialog, QMessageBox)
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from models.prueba import Prueba
 from ui.views.dialogs.inscripcion_dialog import InscripcionDialog
 
@@ -16,8 +16,11 @@ class TimeInputField(QLineEdit):
 
 class PruebaWidget(QFrame):
     """
-    Widget tipo acordeón que gestiona los resultados de una prueba.
+    @brief Widget tipo acordeón que gestiona los resultados de una prueba.
     """
+
+    ## Señal emitida cuando se modifican resultados o participaciones para refrescar el ranking.
+    resultados_actualizados = Signal()
     def __init__(self, prueba, atleta_repo, participacion_repo, parent=None):
         super().__init__(parent)
         self.prueba = prueba
@@ -44,9 +47,18 @@ class PruebaWidget(QFrame):
         self._setup_content()
         self.cargar_participantes()
 
+    def _formatear_titulo_cabecera(self) -> str:
+        """
+        @brief Construye el texto del botón de cabecera del acordeón incluyendo disciplina WA si existe.
+        @return Texto formateado para la cabecera del acordeón.
+        """
+        icon = "  ▼ " if self.is_expanded else "  ▶ "
+        wa_tag = f"  [WA: {self.prueba.disciplina_wa}]" if getattr(self.prueba, "disciplina_wa", None) else ""
+        return f"{icon} {self.prueba.nombre} - {self.prueba.categoria} ({self.prueba.sexo}){wa_tag}"
+
     def _setup_header(self):
         """
-        Crea la cabecera clickable del acordeón con botones de acciones.
+        @brief Crea la cabecera clickable del acordeón con botones de acciones.
         """
         header_widget = QWidget()
         header_widget.setFixedHeight(40)
@@ -57,7 +69,7 @@ class PruebaWidget(QFrame):
         header_layout.setSpacing(2)
         
         # Botón del acordeón (título)
-        self.header_button = QPushButton(f"  ▶  {self.prueba.nombre} - {self.prueba.categoria} ({self.prueba.sexo})")
+        self.header_button = QPushButton(self._formatear_titulo_cabecera())
         self.header_button.setCursor(Qt.PointingHandCursor)
         self.header_button.setStyleSheet("""
             QPushButton {
@@ -195,12 +207,11 @@ class PruebaWidget(QFrame):
 
     def toggle_collapse(self):
         """
-        Alterna la visibilidad de los resultados.
+        @brief Alterna la visibilidad de los resultados.
         """
         self.is_expanded = not self.is_expanded
         self.content_container.setVisible(self.is_expanded)
-        icon = "  ▼ " if self.is_expanded else "  ▶ "
-        self.header_button.setText(f"{icon} {self.prueba.nombre} - {self.prueba.categoria} ({self.prueba.sexo})")
+        self.header_button.setText(self._formatear_titulo_cabecera())
 
     def abrir_inscripcion(self):
         dialog = InscripcionDialog(self.atleta_repo, self.participacion_repo, self.prueba.id_prueba, self)
@@ -307,6 +318,7 @@ class PruebaWidget(QFrame):
             self.input_ss.setText("00")
             self.input_cc.setText("00")
             self.cargar_participantes()
+            self.resultados_actualizados.emit()
             self.input_dorsal.setFocus()
 
         else:
@@ -362,21 +374,27 @@ class PruebaWidget(QFrame):
         if res == QMessageBox.Yes:
             self.participacion_repo.eliminar_participacion(id_participacion)
             self.cargar_participantes()
+            self.resultados_actualizados.emit()
 
     def abrir_editar_prueba(self):
         from ui.views.dialogs.nueva_prueba_dialog import NuevaPruebaDialog
         from database.repositories.prueba_repository import PruebaRepository
         prueba_repo = PruebaRepository(self.participacion_repo.db)
         
-        dialog = NuevaPruebaDialog(self.prueba.id_torneo, prueba=self.prueba, parent=self)
+        dialog = NuevaPruebaDialog(
+            self.prueba.id_torneo,
+            prueba=self.prueba,
+            id_fecha=self.prueba.id_fecha,
+            parent=self,
+        )
         if dialog.exec() == QDialog.Accepted:
             try:
                 prueba_repo.actualizar(dialog.prueba_creada)
                 self.prueba = dialog.prueba_creada
                 # Actualizar título de cabecera
-                icon = "  ▼ " if self.is_expanded else "  ▶ "
-                self.header_button.setText(f"{icon} {self.prueba.nombre} - {self.prueba.categoria} ({self.prueba.sexo})")
+                self.header_button.setText(self._formatear_titulo_cabecera())
                 self.cargar_participantes()
+                self.resultados_actualizados.emit()
             except Exception as e:
                 QMessageBox.critical(self, "Error", f"No se pudo actualizar la prueba:\n{str(e)}")
                  

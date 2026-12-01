@@ -182,3 +182,51 @@ def test_actualizar_y_eliminar_prueba_en_cascada(repo_torneo, repo_prueba, repo_
     pruebas_elim = repo_prueba.obtener_por_torneo(torneo.id_torneo)
     assert len(pruebas_elim) == 0
     assert len(repo_participacion.obtener_resultados_prueba(prueba.id_prueba)) == 0
+
+
+def test_atleta_paises_sudamerica_provincias_y_localidad_opcional(qtbot, db_manager, repo_atleta):
+    """Verifica el registro de atletas de otros países de Sudamérica, provincias argentinas y localidad vacía."""
+    from database.repositories.localidad_repository import LocalidadRepository
+    from ui.views.dialogs.nuevo_atleta_dialog import NuevoAtletaDialog
+
+    loc_repo = LocalidadRepository(db_manager)
+    assert loc_repo.get_nombre(None) == ""
+
+    # Atleta extranjero (Paraguay) sin provincia ni localidad
+    atleta_py = Atleta(None, "PY-9001", "Mateo", "Benitez", "1998-03-10", genero="M", id_localidad=None, provincia="", club="Asunción AC", pais="Paraguay")
+    repo_atleta.crear(atleta_py)
+    recup_py = repo_atleta.buscar_filtrado("PY-9001")[0]
+    assert recup_py.pais == "Paraguay"
+    assert recup_py.provincia == ""
+    assert recup_py.id_localidad is None
+
+    # Atleta de otra provincia argentina (Córdoba) sin localidad de Misiones
+    atleta_cba = Atleta(None, "30111222", "Sofia", "Acosta", "2001-07-15", genero="F", id_localidad=None, provincia="Córdoba", club="Belgrano", pais="Argentina")
+    repo_atleta.crear(atleta_cba)
+    recup_cba = repo_atleta.buscar_filtrado("30111222")[0]
+    assert recup_cba.pais == "Argentina"
+    assert recup_cba.provincia == "Córdoba"
+    assert recup_cba.id_localidad is None
+
+    # Verificar comportamiento dinámico del diálogo
+    dlg = NuevoAtletaDialog(loc_repo)
+    qtbot.addWidget(dlg)
+
+    # Por defecto: Argentina + Misiones -> provincia y localidad habilitadas, localidad puede quedar vacía (None)
+    assert dlg.combo_pais.currentData() == "Argentina"
+    assert dlg.combo_provincia.currentData() == "Misiones"
+    assert dlg.combo_provincia.isEnabled() is True
+    assert dlg.combo_localidad.isEnabled() is True
+    assert dlg.combo_localidad.currentData() is None
+
+    # Cambiar a otra provincia argentina (Córdoba) -> localidad se deshabilita y queda vacía
+    dlg.combo_provincia.setCurrentIndex(dlg.combo_provincia.findData("Córdoba"))
+    assert dlg.combo_localidad.isEnabled() is False
+    assert dlg.combo_localidad.currentData() is None
+
+    # Cambiar a otro país (Brasil) -> provincia y localidad se limpian y deshabilitan
+    dlg.combo_pais.setCurrentIndex(dlg.combo_pais.findData("Brasil"))
+    assert dlg.combo_provincia.isEnabled() is False
+    assert dlg.combo_provincia.currentData() == ""
+    assert dlg.combo_localidad.isEnabled() is False
+    assert dlg.combo_localidad.currentData() is None

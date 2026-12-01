@@ -11,13 +11,13 @@ class AtletaRepository:
 
     ## Agrega un nuevo atleta a la base de datos.
     def crear(self, atleta: Atleta):
-        query = """INSERT INTO ATLETA (dni, nombre, apellido, fecha_nacimiento, genero, id_localidad, provincia, club) 
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""
+        query = """INSERT INTO ATLETA (dni, nombre, apellido, fecha_nacimiento, genero, id_localidad, provincia, pais, club) 
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"""
         with self.db.obtener_conexion() as conn:
             cursor = conn.cursor()
             cursor.execute(query, (atleta.dni, atleta.nombre, atleta.apellido, 
                                  atleta.fecha_nacimiento, atleta.genero, atleta.id_localidad, 
-                                 atleta.provincia, atleta.club))
+                                 atleta.provincia, atleta.pais, atleta.club))
             atleta.id_atleta = cursor.lastrowid
             conn.commit()
 
@@ -25,13 +25,13 @@ class AtletaRepository:
     def actualizar(self, atleta: Atleta):
         query = """UPDATE ATLETA 
                    SET dni = ?, nombre = ?, apellido = ?, fecha_nacimiento = ?, 
-                       genero = ?, id_localidad = ?, provincia = ?, club = ?
+                       genero = ?, id_localidad = ?, provincia = ?, pais = ?, club = ?
                    WHERE id_atleta = ?"""
         with self.db.obtener_conexion() as conn:
             cursor = conn.cursor()
             cursor.execute(query, (atleta.dni, atleta.nombre, atleta.apellido, 
                                  atleta.fecha_nacimiento, atleta.genero, atleta.id_localidad, 
-                                 atleta.provincia, atleta.club, atleta.id_atleta))
+                                 atleta.provincia, atleta.pais, atleta.club, atleta.id_atleta))
             conn.commit()
 
     ## Elimina un atleta y todas sus participaciones.

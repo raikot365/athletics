@@ -19,6 +19,7 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 # Importamos desde la carpeta 'src'
+from core.version import APP_NAME, APP_VERSION
 from database.database_manager import DatabaseManager
 from ui.main_window import MainWindow
 
@@ -46,7 +47,7 @@ def main():
     # Iniciar servicios e interfaz
     db_manager = bootstrap()
     window = MainWindow(db_manager)
-    window.setWindowTitle("Atletismo v1.1")
+    window.setWindowTitle(f"{APP_NAME} v{APP_VERSION}")
     window.show()
 
     sys.exit(app.exec())
